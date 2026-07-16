@@ -1,3 +1,9 @@
+> **FORK NOTICE (2026-07-16):** This is the GL-E750 / GL-E750V2 firmware-4.8.5 blue-merle fork. The
+> "Compatibility" and MCU-version sections below describe upstream (firmware 4.3.x); this fork
+> targets 4.8.5 and REMOVED the MCU-version-check/update flow. See
+> `artifacts/e750-485/port/PORT-PLAN.md` and `CHANGES-vs-upstream.md` for the authoritative
+> compatibility statement.
+
 # blue-merle
 
 The *blue-merle* software package enhances anonymity and reduces forensic traceability of the **GL-E750 / Mudi 4G mobile wi-fi router ("Mudi router")**. The portable device is explicitly marketed to privacy-interested retail users.
@@ -18,7 +24,55 @@ A MCU version >= 1.0.7 is required. The MCU may be updated through the *blue-mer
 
 ## Installation
 
-### Online install & upgrade
+### GL-E750 / GL-E750V2, firmware 4.8.5 (this fork) — read this first
+
+> The prebuilt package links in the upstream sections further below are the **v2.0 release (firmware
+> 4.3.x)** and do **not** apply to this 4.8.5 fork. Build the fork's `.ipk` (see *Building*) or use a
+> 4.8.5 release bundle.
+
+**Dependencies.** On stock GL firmware 4.8.5 only one blue-merle dependency is preinstalled
+(`gl-sdk4-mcu`). The package also needs three that are **not** present on a fresh 4.8.5 image:
+
+| dependency | needed for | on stock 4.8.5 |
+|---|---|---|
+| `python3-pyserial` (pulls the python3 runtime) | the pyserial `AT+EGMR` IMEI write | **missing** |
+| `coreutils-shred` | secure-wipe of the MAC / client log | **missing** |
+| `luci-base` | the LuCI web-UI view (CLI + toggle work without it) | **missing** |
+| `gl-sdk4-mcu` | OLED notify / MCU poweroff | preinstalled |
+
+**Install with Internet (recommended).** With the router online (Ethernet WAN, repeater, or tethering),
+`opkg` resolves the three missing dependencies automatically from the GL feed:
+
+```sh
+scp -O blue-merle_*.ipk root@192.168.8.1:/tmp/
+ssh root@192.168.8.1
+opkg update
+opkg install /tmp/blue-merle_*.ipk   # python3-pyserial, coreutils-shred, luci-base pulled from the GL feed
+```
+
+**The GL Admin Panel (APPLICATIONS → Plug-ins) cannot install this package.** It has no local-`.ipk`
+upload, it needs Internet, and its curated list does not reliably expose `python3-pyserial` /
+`coreutils-shred`. Use SSH + `opkg`. (LuCI's own *System → Software* upload page is likewise not
+guaranteed to be present on GL 4.8.5.)
+
+**Install without Internet (offline bundle).** If the router has no WAN, use an offline bundle that
+carries every dependency `.ipk` next to the fork, so `opkg` resolves the whole closure from local files:
+
+```sh
+scp -O -r blue-merle-offline root@192.168.8.1:/tmp/
+ssh root@192.168.8.1 'sh /tmp/blue-merle-offline/install.sh'   # runs: opkg install ./*.ipk
+```
+
+The 4.8.5 / `mips_24kc` bundle is 16 packages: the fork + the python3 runtime closure +
+`coreutils-shred` + the `luci-base` closure. (Do **not** try to fold the dependencies into one "fat"
+`.ipk` — opkg would lose track of the shared python3 runtime and shared libs; a bundle of real `.ipk`s
+is the correct offline form.)
+
+*Verified on real hardware (2026-07-16):* the fork installs cleanly on a GL-E750 (EM060K) running fw
+4.8.5 — the preinst gate prints `GL-E750/E750V2 firmware 4.8.5 is supported` with no `y/N` prompt, and
+`opkg` resolves the full dependency closure (`opkg exit 0`).
+
+### Online install & upgrade (upstream v2.0 — firmware 4.3.x)
 
 The online install method requires an **active Internet connection** on your Mudi device to **download up-to-date dependencies**.
 
@@ -124,6 +178,32 @@ The Mudi router's IMEI can be changed by issuing Quectel LTE series-standard AT 
 Our IMEI randomization functionality is built around this command and implements two approaches to IMEI generation. The deterministic IMEI generation method generates a pseudo-random IMEI based on the inserted SIM's IMSI. This method will generate the same IMEI for the same IMSI, regardless of which particular *blue-merle*-enabled Mudi device is used. The second approach generates a random IMEI.
 
 SRLabs researchers verified that the Mudi router's IMEI can be changed persistently by connecting the device to a custom telco base station set-up. The changed IMEI is recorded within the new base station database entry, confirming that the IMEI change is observed both on the device- and ISP-level.
+
+#### On-air verification on firmware 4.8.5 (GL-E750, EM060K)
+
+This fork was re-verified on **2026-07-16** against a contained srsRAN 4G lab cell (bladeRF, test PLMN
+`001/01`, band 3). Using a **single SIM** (IMSI `001010000000002`), blue-merle randomized the IMEI
+between two network attaches. The base station's own NAS log (srsEPC) recorded a **different IMEISV each
+time while the IMSI stayed identical** — i.e. the changed identity is what the network actually sees, not
+merely what the modem self-reports over `AT+GSN`:
+
+```text
+# Attach 1 — after blue-merle randomized the IMEI:
+[NAS] Security Mode Command Complete -- IMSI:   001010000000002
+[NAS] Security Mode Complete        -- IMEISV: 3539771048716042      # IMEI 353977104871605
+
+# blue-merle randomizes again (imei_generate -r) then AT+CFUN=1,1 (full modem reset):
+
+# Attach 2 — SAME SIM, new IMEI:
+[NAS] Security Mode Command Complete -- IMSI:   001010000000002
+[NAS] Security Mode Complete        -- IMEISV: 3532459089601542      # IMEI 353245908960150
+```
+
+Same IMSI, IMEISV `…48716042` → `…89601542`: the on-air device identity changed end-to-end. Both IMEIs
+shown are blue-merle-generated (synthetic) test values, and GNSS was disabled throughout, so the capture
+contains no location data. On the EM060K the new IMEI is adopted on-air only after a full `AT+CFUN=1,1`
+reset (a radio-only `CFUN=0`→`CFUN=1` is not sufficient) — blue-merle's switch/CLI flow reboots the
+device, which satisfies this.
 
 Furthermore, to ensure that there is no leakage of the old IMEI after changing the SIM card and setting a new IMEI, the Mudi router's radio is turned off in advance and an interim randomized IMEI is set. Both the command-line and hardware switch version of *blue-merle* will guide you through the IMEI update process in order to minimize the risk of IMEI leaks.
 

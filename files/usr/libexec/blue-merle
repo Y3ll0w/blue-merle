@@ -1,11 +1,11 @@
 #!/bin/sh
 
 . /lib/blue-merle/functions.sh
+PREP_MODEM_ENV
 
 
 show_message() {
-    # There is mcu_send_message() in /lib/functions/gl_util.sh but we don't want to load the file, thinking that it will take too long
-    echo {\"msg\": \"$1\"} > /dev/ttyS0
+    NOTIFY "$1"
 }
 
 
@@ -31,13 +31,13 @@ elif [ "$1" == "random-imei" ]; then
     READ_IMEI
 
 elif [ "$1" == "shutdown-modem" ]; then
-    exec gl_modem AT AT+CFUN=4
+    MODEM_AT AT+CFUN=4
 
 elif [ "$1" == "shutdown" ]; then
     show_message "Shutting down..."
     echo -n "Shutting down"
     logger -p notice -t blue-merle-libexec "Shutting down"
-    echo '{ "poweroff": "1" }' > /dev/ttyS0
+    POWEROFF
 
 elif [ "$1" == "write-imei" ]; then
     new_imei=$2

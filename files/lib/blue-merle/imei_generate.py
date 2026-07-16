@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
+import os
 import random
 import string
+import sys
 import argparse
 import serial
 import re
@@ -25,6 +27,8 @@ modes.add_argument("-s", "--static", help="Sets user-defined IMEI",
                    action="store")
 modes.add_argument("-r", "--random", help="Sets random IMEI",
                    action="store_true")
+ap.add_argument("--tty", help="Override the modem AT serial device (default: $BLUE_MERLE_TTY, else variant default: EP06 /dev/ttyUSB3, EM060K /dev/ttyUSB2)")
+ap.add_argument("--at", help="Raw AT passthrough: send this command, print the response")
 
 # Example IMEI: 490154203237518
 imei_length = 14  # without validation digit
@@ -37,9 +41,20 @@ verbose = False
 mode = None
 
 # Serial global vars
-TTY = '/dev/ttyUSB3'
+TTY = None  # resolved at runtime in __main__ via resolve_tty()
 BAUDRATE = 9600
 TIMEOUT = 3
+
+
+def resolve_tty(args):
+    if args.tty:
+        return args.tty
+    env = os.environ.get("BLUE_MERLE_TTY")
+    if env:
+        return env
+    # variant-aware default
+    return os.environ.get("BLUE_MERLE_TTY_EM060K", "/dev/ttyUSB2") if \
+           os.environ.get("BLUE_MERLE_MODEM") == "EM060K" else "/dev/ttyUSB3"
 
 
 def get_imsi():
@@ -181,9 +196,17 @@ def validate_imei(imei):
 
 if __name__ == '__main__':
     args = ap.parse_args()
+    TTY = resolve_tty(args)
     imsi_d = None
     if args.verbose:
         verbose = args.verbose
+
+    if args.at is not None:
+        with serial.Serial(TTY, BAUDRATE, timeout=TIMEOUT, exclusive=True) as ser:
+            ser.write((args.at + "\r").encode())
+            sys.stdout.buffer.write(ser.read(256))
+        exit(0)
+
     if args.deterministic:
         mode = Modes.DETERMINISTIC
         imsi_d = get_imsi()

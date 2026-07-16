@@ -1,9 +1,10 @@
 #!/bin/sh
 
 . /lib/blue-merle/functions.sh
+PREP_MODEM_ENV
 
-if [ ! -c "/dev/ttyUSB3" ]; then
-	echo "Error: /dev/ttyUSB3 does not exist."
+if ! MODEM_AT AT 2>/dev/null | grep -q "OK"; then
+	echo "Error: modem not reachable (AT)."
 	echo "Please reboot and contact the maintainer if the problem persists."
 	exit 1;
 fi
@@ -27,7 +28,7 @@ old_imsi=$(READ_IMSI)
 
 answer=1
 while [[ "$answer" -eq 1 ]]; do
-	gl_modem AT AT+CFUN=4 | grep -q OK
+	MODEM_AT AT+CFUN=4 | grep -q OK
 	if [[ $? -eq 1 ]]; then
 		echo -n "...failed. Try again? (Y/n): "
 		read answer
@@ -57,13 +58,13 @@ read answer
 
 leak=0
 
-until gl_modem AT AT+CFUN=0 | grep -q OK
+until MODEM_AT AT+CFUN=0 | grep -q OK
 do
 	sleep 1
 	echo "CFUN=0 failed. Trying again."
 done
 
-until gl_modem AT AT+CFUN=4 | grep -q OK
+until MODEM_AT AT+CFUN=4 | grep -q OK
 do
 	leak=1
 	echo "CFUN=4 failed. Trying again."
@@ -105,11 +106,7 @@ if [[ "$old_imei" == "$new_imei" ]]; then
 	echo "WARNING: Old IMEI equals new IMEI."
 	echo
 else
-	mkdir -p /tmp/modem.1-1.2
-	echo "$new_imei" > /tmp/modem.1-1.2/modem-imei
-	# prevent imei leak via the LPA
-        echo "$new_imei" > /root/esim/imei
-        shred -u /root/esim/log.txt # unclear if the imei/imsi will be loged here, just a precaution
+	RECORD_IMEI_HINT "$new_imei"
 fi
 
 echo "You should now reset the modem or shutdown the device."
@@ -123,18 +120,18 @@ case $answer in
 	*) answer=1;;
 esac
 if [[ "$answer" -eq 1 ]]; then
-    echo '{ "msg": "Shutting down..." }' > /dev/ttyS0
-    echo '{ "poweroff": "1" }' > /dev/ttyS0
+    NOTIFY "Shutting down..."
+    POWEROFF
 else
 	echo "Resetting modem..."
-	until gl_modem AT AT+QPOWD | grep -q OK
+	until MODEM_AT AT+QPOWD | grep -q OK
 	do
 		echo "Resetting modem failed. Trying again."
 		sleep 1
-	done 
-	
+	done
+
 	time_start=$(date +%s)
-	until imsi=$(gl_modem AT AT+CIMI | grep -w -E "[0-9]{6,15}")
+	until imsi=$(MODEM_AT AT+CIMI | grep -w -E "[0-9]{6,15}")
 	do
 		time_now=$(date +%s)
 		echo -ne "Waiting for reset to complete. ($(($time_now-$time_start))s/30s)\r"
