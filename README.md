@@ -181,29 +181,38 @@ SRLabs researchers verified that the Mudi router's IMEI can be changed persisten
 
 #### On-air verification on firmware 4.8.5 (GL-E750, EM060K)
 
-This fork was re-verified on **2026-07-16** against a contained srsRAN 4G lab cell (bladeRF, test PLMN
-`001/01`, band 3). Using a **single SIM** (IMSI `001010000000002`), blue-merle randomized the IMEI
-between two network attaches. The base station's own NAS log (srsEPC) recorded a **different IMEISV each
-time while the IMSI stayed identical** — i.e. the changed identity is what the network actually sees, not
-merely what the modem self-reports over `AT+GSN`:
+This fork was verified on **2026-07-16** against a contained srsRAN 4G lab cell (bladeRF, test PLMN
+`001/01`, band 3, 6 PRB) with a patched srsEPC that logs IMEISV. The test proves blue-merle changes
+**both** identities the network sees — the **IMEI** (device) and, across a physical SIM swap, the
+**IMSI** (subscriber). Two programmable test SIMs were used, both provisioned in the EPC HSS —
+SIM B (IMSI `001010000000002`) and SIM A (IMSI `001010000000001`):
+
+| Stage | SIM | IMSI (subscriber) | IMEISV (device, on-air) | IMEI |
+|---|---|---|---|---|
+| 1 | B | `001010000000002` | `3598274874685242` | `359827487468525` |
+| 2 | A | `001010000000001` | `3547916470394242` | `354791647039425` |
+
+Between the two attaches the Mudi was power-cycled and the SIM swapped B→A while blue-merle set a new
+IMEI. The base station's own NAS log recorded a **different IMSI *and* a different IMEISV** — i.e. the
+changed identity is what the network actually sees, not merely what the modem self-reports over `AT+GSN`:
 
 ```text
-# Attach 1 — after blue-merle randomized the IMEI:
+# Stage 1 — SIM B:
 [NAS] Security Mode Command Complete -- IMSI:   001010000000002
-[NAS] Security Mode Complete        -- IMEISV: 3539771048716042      # IMEI 353977104871605
+[NAS] Security Mode Complete        -- IMEISV: 3598274874685242      # IMEI 359827487468525
 
-# blue-merle randomizes again (imei_generate -r) then AT+CFUN=1,1 (full modem reset):
+#   power off -> swap SIM B -> SIM A -> power on   (the reboot adopts the new IMEI on-air)
 
-# Attach 2 — SAME SIM, new IMEI:
-[NAS] Security Mode Command Complete -- IMSI:   001010000000002
-[NAS] Security Mode Complete        -- IMEISV: 3532459089601542      # IMEI 353245908960150
+# Stage 2 — SIM A, new IMEI:
+[NAS] Security Mode Command Complete -- IMSI:   001010000000001
+[NAS] Security Mode Complete        -- IMEISV: 3547916470394242      # IMEI 354791647039425
 ```
 
-Same IMSI, IMEISV `…48716042` → `…89601542`: the on-air device identity changed end-to-end. Both IMEIs
-shown are blue-merle-generated (synthetic) test values, and GNSS was disabled throughout, so the capture
-contains no location data. On the EM060K the new IMEI is adopted on-air only after a full `AT+CFUN=1,1`
-reset (a radio-only `CFUN=0`→`CFUN=1` is not sufficient) — blue-merle's switch/CLI flow reboots the
-device, which satisfies this.
+IMSI `…002 → …001` and IMEISV `…685242 → …394242`: a completely different subscriber+device, with no
+carry-over of either identity. The IMEIs are blue-merle-generated (synthetic) test values; GNSS was
+disabled throughout, so the capture holds no location data (0 NMEA/QGPS sentences, 0 lat/lon pairs). On
+the EM060K a new IMEI is adopted on-air only after a full modem reset — here the SIM-swap reboot serves
+as that reset (a radio-only `CFUN=0`→`CFUN=1` is not sufficient).
 
 Furthermore, to ensure that there is no leakage of the old IMEI after changing the SIM card and setting a new IMEI, the Mudi router's radio is turned off in advance and an interim randomized IMEI is set. Both the command-line and hardware switch version of *blue-merle* will guide you through the IMEI update process in order to minimize the risk of IMEI leaks.
 
